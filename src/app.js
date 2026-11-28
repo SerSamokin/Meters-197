@@ -579,7 +579,7 @@ var PALETTES = [
 
 function flyBalloon(k) {
   var pal = PALETTES[k % PALETTES.length];
-  var dur = 1.8 + Math.random() * 0.6;          /* 1.8–2.4 c */
+  var dur = 4.2 + Math.random() * 1.6;          /* 4.2–5.8 c: успеваешь прочитать надпись */
   var left = 6 + Math.random() * 80;            /* % ширины */
   var drift = Math.round(Math.random() * 36 - 18);
 
@@ -601,8 +601,8 @@ function flyBalloon(k) {
     '</div>';
   document.body.appendChild(b);
 
-  /* лопается у верха экрана */
-  var popAt = dur * (0.74 + Math.random() * 0.14);
+  /* лопается у самого верха экрана */
+  var popAt = dur * (0.84 + Math.random() * 0.1);
   setTimeout(function () {
     if (!b.parentNode) return;
     b.classList.add('pop');
@@ -614,10 +614,10 @@ function flyBalloon(k) {
 }
 
 function launchBalloons() {
-  /* 15 шариков: стартуют рандомно в течение ~1 секунды, лопаются у верха */
-  for (var i = 0; i < 15; i++) {
+  /* 24 шарика: стартуют вразнобой в течение ~2.2 с, лопаются у верха */
+  for (var i = 0; i < 24; i++) {
     (function (idx) {
-      setTimeout(function () { flyBalloon(idx); }, Math.random() * 1100);
+      setTimeout(function () { flyBalloon(idx); }, Math.random() * 2200);
     })(i);
   }
 }

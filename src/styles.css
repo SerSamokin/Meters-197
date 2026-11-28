@@ -95,14 +95,14 @@ main{padding:12px 12px 20px;max-width:720px;margin:0 auto}
 /* шарик «Мои денюжки» — только transform/opacity */
 /* ---------- шарики «Мои денюжки» ---------- */
 .balloon{
-  position:fixed;bottom:-140px;margin-left:-38px;z-index:1500;
+  position:fixed;bottom:-160px;margin-left:-44px;z-index:1500;
   pointer-events:none;will-change:transform;
   animation:balloonUp var(--dur,2.6s) cubic-bezier(.35,.28,.45,1) forwards;
 }
 .balloon-body{
-  position:relative;width:76px;height:94px;
+  position:relative;width:88px;height:110px;
   display:flex;align-items:center;justify-content:center;text-align:center;
-  font-size:10.5px;font-weight:800;line-height:1.1;color:#fff;letter-spacing:.02em;
+  font-size:12.5px;font-weight:800;line-height:1.15;color:#fff;letter-spacing:.02em;
   text-shadow:0 1px 2px rgba(0,0,0,.45);
   background:
     radial-gradient(circle at 34% 23%,rgba(255,255,255,.9) 0%,rgba(255,255,255,0) 25%),
