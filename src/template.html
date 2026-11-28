@@ -43,7 +43,8 @@
 </script>
 <script>
 /* PWA: работает только по http(s), на file:// молча пропускаем */
-if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+var isDev = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0 && !isDev) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   });
