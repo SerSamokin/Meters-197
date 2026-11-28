@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,3 +48,14 @@ jobs:
           name: schetchiki-apk
           path: apk/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Опубликовать APK в Releases (прямая ссылка без логина)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2
+          name: Счётчики 1.2
+          body: |
+            Выбор номера квартиры при первом запуске.
+            Номер показывается в шапке, заголовке и на заставке; меняется во вкладке «Тарифы».
+          files: apk/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
