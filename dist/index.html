@@ -112,7 +112,7 @@ main{padding:12px 12px 20px;max-width:720px;margin:0 auto}
 .balloon{
   position:fixed;bottom:-160px;margin-left:-44px;z-index:1500;
   pointer-events:none;will-change:transform;
-  animation:balloonUp var(--dur,2.6s) cubic-bezier(.35,.28,.45,1) forwards;
+  animation:balloonUp var(--dur,5s) cubic-bezier(.25,.5,.35,1) forwards;
 }
 .balloon-body{
   position:relative;width:88px;height:110px;
@@ -127,6 +127,7 @@ main{padding:12px 12px 20px;max-width:720px;margin:0 auto}
              inset -7px -9px 16px rgba(0,0,0,.2),
              inset 5px 7px 12px rgba(255,255,255,.2);
   will-change:transform,opacity;
+  animation:balloonSway calc(var(--dur,5s) * .32) ease-in-out infinite alternate;
 }
 .balloon-body .knot{
   position:absolute;bottom:-8px;left:50%;margin-left:-6px;width:12px;height:11px;
@@ -136,19 +137,26 @@ main{padding:12px 12px 20px;max-width:720px;margin:0 auto}
   position:absolute;bottom:-58px;left:50%;margin-left:-10px;width:20px;height:52px;
   opacity:.9;
 }
-.balloon.pop .balloon-body{animation:ballPop .22s ease-out forwards}
+.balloon.pop .balloon-body{animation:ballPop .26s cubic-bezier(.2,.8,.3,1) forwards}
 @keyframes ballPop{
   0%{transform:scale(1);opacity:1}
-  40%{transform:scale(1.38);opacity:.95}
-  100%{transform:scale(.12);opacity:0}
+  35%{transform:scale(1.32);opacity:.96}
+  70%{transform:scale(.72);opacity:.6}
+  100%{transform:scale(.08);opacity:0}
 }
+/* подъём: ровный, с мягким замедлением к верху; покачивание — отдельной анимацией */
 @keyframes balloonUp{
-  0%{transform:translate(0,0) rotate(-4deg);opacity:0}
-  6%{opacity:1}
-  30%{transform:translate(calc(var(--drift,0px) * .3),-30vh) rotate(3deg)}
-  55%{transform:translate(calc(var(--drift,0px) * .7),-55vh) rotate(-3deg)}
-  80%{transform:translate(var(--drift,0px),-78vh) rotate(2deg)}
-  100%{transform:translate(calc(var(--drift,0px) * .9),-108vh) rotate(-2deg);opacity:1}
+  0%{transform:translate(0,0);opacity:0}
+  7%{opacity:1}
+  25%{transform:translate(calc(var(--drift,0px) * .18),-26vh)}
+  50%{transform:translate(calc(var(--drift,0px) * .42),-53vh)}
+  75%{transform:translate(calc(var(--drift,0px) * .68),-80vh)}
+  100%{transform:translate(var(--drift,0px),-112vh);opacity:1}
+}
+@keyframes balloonSway{
+  0%{transform:rotate(-3.4deg) translateX(-4px)}
+  50%{transform:rotate(-0.6deg) translateX(1px)}
+  100%{transform:rotate(3.4deg) translateX(4px)}
 }
 
 .btn{
