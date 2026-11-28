@@ -64,6 +64,51 @@ var state = {
 function persist() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(state.data)); storageOk = true; }
   catch (e) { storageOk = false; }
+  autosave();
+}
+
+/* авто-копия данных в «Загрузки» — переживает удаление/переустановку приложения */
+function autosave() {
+  try {
+    if (!window.AndroidSave || typeof window.AndroidSave.save !== 'function') return;
+    /* не затираем существующую авто-копию пустыми данными */
+    if (!Object.keys(state.data.records || {}).length &&
+        window.AndroidSave.hasAutobackup && window.AndroidSave.hasAutobackup()) return;
+    window.AndroidSave.save('schetchiki-autobackup.json', JSON.stringify({
+      app: 'schetchiki-197', v: 1, exportedAt: new Date().toISOString(),
+      records: state.data.records, tariffs: state.data.tariffs,
+      accounts: state.data.accounts, settings: state.data.settings
+    }));
+  } catch (e) {}
+}
+
+/* поднять данные из авто-копии, если в приложении их нет */
+function restoreAutobackup(silent) {
+  try {
+    if (!window.AndroidSave || typeof window.AndroidSave.loadAutobackup !== 'function') {
+      if (!silent) toast('Авто-копия доступна только в приложении');
+      return false;
+    }
+    var txt = window.AndroidSave.loadAutobackup();
+    if (!txt) { if (!silent) toast('Авто-копия не найдена'); return false; }
+    var d = JSON.parse(txt);
+    if (!d || !d.records || !Object.keys(d.records).length) {
+      if (!silent) toast('В авто-копии нет записей');
+      return false;
+    }
+    state.data = {
+      v: 1,
+      records: d.records,
+      tariffs: (d.tariffs && d.tariffs.length) ? d.tariffs : defaultData().tariffs,
+      accounts: d.accounts || defaultData().accounts,
+      settings: d.settings || { splash: true, flat: '' }
+    };
+    if (typeof state.data.settings.flat !== 'string') state.data.settings.flat = '';
+    try { localStorage.setItem(LS_KEY, JSON.stringify(state.data)); } catch (e) {}
+    applyFlatChrome(); render();
+    if (!silent) toast('Восстановлено записей: ' + Object.keys(d.records).length);
+    return true;
+  } catch (e) { return false; }
 }
 
 /* ---------- номер квартиры ---------- */
@@ -414,6 +459,8 @@ function viewSettings() {
     '<button class="btn ghost sm" data-act="show-backup">Показать текст</button></div>' +
     '<div style="height:8px"></div>' +
     '<button class="btn ghost sm" data-act="import-paste">Вставить бэкап текстом</button>' +
+    '<div style="height:8px"></div>' +
+    '<button class="btn ghost sm" data-act="restore-auto">Восстановить авто-копию</button>' +
     '<div class="note" style="margin-top:10px">Данные хранятся только в этом браузере на телефоне. Раз в месяц выгружайте бэкап в папку «Загрузки» — очистка Chrome удалит показания.</div>' +
     '<div style="height:10px"></div><button class="btn danger sm" data-act="clear-all">Очистить всё</button>' +
   '</div>' +
@@ -903,9 +950,23 @@ function act(name, el) {
       break;
     }
 
+    case 'restore-auto':
+      restoreAutobackup(false);
+      break;
+
     case 'clear-all':
       if (confirm('Удалить все показания, тарифы и счета? Действие нельзя отменить.')) {
         state.data = defaultData();
+        /* стираем и внешнюю авто-копию, иначе она вернётся при следующем запуске */
+        try {
+          if (window.AndroidSave && typeof window.AndroidSave.save === 'function') {
+            window.AndroidSave.save('schetchiki-autobackup.json', JSON.stringify({
+              app: 'schetchiki-197', v: 1, exportedAt: new Date().toISOString(),
+              records: {}, tariffs: state.data.tariffs,
+              accounts: state.data.accounts, settings: state.data.settings
+            }));
+          }
+        } catch (e) {}
         persist(); toast('Всё очищено'); render();
       }
       break;
@@ -935,6 +996,7 @@ function act(name, el) {
       state.data.settings.flat = gv;
       persist();
       var gate = $('flatGate'); if (gate) gate.remove();
+      if (!Object.keys(state.data.records || {}).length) restoreAutobackup(true);
       applyFlatChrome(); render();
       toast('Квартира: ' + gv);
       break;
@@ -989,6 +1051,15 @@ function flatGate() {
     });
   }
 }
+
+/* хранилище пустое, но есть авто-копия — поднимаем её сами */
+(function bootRestore() {
+  try {
+    if (Object.keys(state.data.records || {}).length) return;
+    if (!flatNo()) return; /* первый запуск — сначала выбор квартиры */
+    restoreAutobackup(true);
+  } catch (e) {}
+})();
 
 render();
 applyFlatChrome();

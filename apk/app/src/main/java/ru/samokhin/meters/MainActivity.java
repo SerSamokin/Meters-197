@@ -1,8 +1,10 @@
 package ru.samokhin.meters;
 
 import android.app.Activity;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,14 +18,18 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE = 1001;
+    private static final String AUTOBACKUP = "schetchiki-autobackup.json";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -60,7 +66,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        /* сохранение бэкапа в «Загрузки»: blob-ссылки в WebView не работают */
+        /* мост: запись бэкапа в «Загрузки» и чтение авто-копии */
         web.addJavascriptInterface(new Bridge(), "AndroidSave");
 
         web.setBackgroundColor(0xFF171210);
@@ -93,7 +99,7 @@ public class MainActivity extends Activity {
         return super.onKeyDown(code, event);
     }
 
-    /** мост для записи бэкапа JSON/CSV в «Загрузки» */
+    /** файлы бэкапа в «Загрузках» */
     public class Bridge {
         @JavascriptInterface
         public boolean save(String name, String text) {
@@ -103,6 +109,7 @@ public class MainActivity extends Activity {
                 String mime = csv ? "text/csv" : "application/json";
 
                 if (Build.VERSION.SDK_INT >= 29) {
+                    deleteByName(name); // перезапись того же имени, без «(1)»
                     ContentValues cv = new ContentValues();
                     cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                     cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
@@ -116,7 +123,7 @@ public class MainActivity extends Activity {
                 } else {
                     File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                     if (!dir.exists()) dir.mkdirs();
-                    FileOutputStream fos = new FileOutputStream(new File(dir, name));
+                    FileOutputStream fos = new FileOutputStream(new File(dir, name), false);
                     fos.write(bytes);
                     fos.close();
                 }
@@ -125,5 +132,85 @@ public class MainActivity extends Activity {
                 return false;
             }
         }
+
+        /** последняя авто-копия данных; пустая строка, если её нет */
+        @JavascriptInterface
+        public String loadAutobackup() {
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    Cursor c = getContentResolver().query(collection,
+                            new String[]{MediaStore.MediaColumns._ID},
+                            MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                            new String[]{AUTOBACKUP}, null);
+                    if (c == null) return "";
+                    try {
+                        if (!c.moveToFirst()) return "";
+                        Uri uri = ContentUris.withAppendedId(collection, c.getLong(0));
+                        InputStream is = getContentResolver().openInputStream(uri);
+                        if (is == null) return "";
+                        String text = readAll(is);
+                        is.close();
+                        return text;
+                    } finally {
+                        c.close();
+                    }
+                } else {
+                    File f = new File(Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS), AUTOBACKUP);
+                    if (!f.exists()) return "";
+                    FileInputStream fis = new FileInputStream(f);
+                    String text = readAll(fis);
+                    fis.close();
+                    return text;
+                }
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean hasAutobackup() {
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    Cursor c = getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                            new String[]{MediaStore.MediaColumns._ID},
+                            MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                            new String[]{AUTOBACKUP}, null);
+                    boolean ok = c != null && c.moveToFirst();
+                    if (c != null) c.close();
+                    return ok;
+                }
+                return new File(Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS), AUTOBACKUP).exists();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
+    private void deleteByName(String name) {
+        try {
+            Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            Cursor c = getContentResolver().query(collection,
+                    new String[]{MediaStore.MediaColumns._ID},
+                    MediaStore.MediaColumns.DISPLAY_NAME + "=?",
+                    new String[]{name}, null);
+            if (c == null) return;
+            while (c.moveToNext()) {
+                getContentResolver().delete(
+                        ContentUris.withAppendedId(collection, c.getLong(0)), null, null);
+            }
+            c.close();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String readAll(InputStream is) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int r;
+        while ((r = is.read(buf)) > 0) bo.write(buf, 0, r);
+        return bo.toString("UTF-8");
     }
 }
