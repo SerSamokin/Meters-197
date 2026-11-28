@@ -119,6 +119,12 @@ function flatNo() {
 function flatDisp() { return flatNo() || '—'; }
 function flatValid(v) { return /^[0-9A-Za-zА-Яа-яЁё\-\/]{1,6}$/.test(v); }
 
+/* метаданные сборки: версия и дата из <meta name="app-version"> */
+function meta(name) {
+  var m = document.querySelector('meta[name="' + name + '"]');
+  return m ? m.getAttribute('content') : '';
+}
+
 /* номер в заголовке вкладки, на табличке заставки и в подписи */
 function applyFlatChrome() {
   var f = flatNo();
@@ -468,7 +474,14 @@ function viewSettings() {
     '<div class="tline"><span class="nm">Показывать дверь при запуске</span>' +
     '<button class="btn ghost sm" style="width:auto;padding:0 14px" data-act="toggle-splash">' + (state.data.settings.splash ? 'Вкл' : 'Выкл') + '</button></div>' +
   '</div>' +
-  '<div class="note" style="text-align:center;padding:4px 0 8px">Счётчики · офлайн-приложение</div>';
+  '<div class="card"><h2>О приложении</h2>' +
+    '<div class="tline"><span class="nm">Версия</span><span class="muted">' + esc(meta('app-version') || '—') + '</span></div>' +
+    '<div class="tline"><span class="nm">Дата сборки</span><span class="muted">' + esc(meta('app-build') || '—') + '</span></div>' +
+    '<div class="tline"><span class="nm">Автор</span><span class="muted">Сергей Самохин</span></div>' +
+    '<div class="tline"><span class="nm">Исходный код</span><span class="muted">github.com/SerSamokin/Meters-197</span></div>' +
+    '<div class="note" style="margin-top:8px">Работает офлайн, интернет не нужен. Авто-копия данных лежит в «Загрузках»: schetchiki-autobackup.json.</div>' +
+  '</div>' +
+  '<div class="note" style="text-align:center;padding:4px 0 8px">Счётчики · версия ' + esc(meta('app-version') || '') + '</div>';
 }
 
 /* ================= РЕНДЕР ================= */

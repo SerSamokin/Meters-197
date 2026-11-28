@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Собирает один самодостаточный index.html из src/."""
-import pathlib, re, sys
+import pathlib, re, sys, datetime
 
-SRC = pathlib.Path(__file__).parent / 'src'
-OUT = pathlib.Path(__file__).parent / 'dist'
+BASE = pathlib.Path(__file__).parent
+SRC = BASE / 'src'
+OUT = BASE / 'dist'
 
 def read(name):
     return (SRC / name).read_text(encoding='utf-8')
+
+# версию берём из того же файла, что и APK, чтобы не расходились
+version = '?'
+gradle = BASE / 'apk' / 'app' / 'build.gradle'
+if gradle.exists():
+    m = re.search(r"versionName\s+'([^']+)'", gradle.read_text(encoding='utf-8'))
+    if m:
+        version = m.group(1)
 
 tpl = read('template.html')
 parts = {
@@ -14,6 +23,8 @@ parts = {
     'SPLASH': read('splash.html'),
     'CALC': read('calc.js'),
     'APP': read('app.js'),
+    'VERSION': version,
+    'BUILD_DATE': datetime.date.today().isoformat(),
 }
 for k, v in parts.items():
     marker = '{{%s}}' % k
