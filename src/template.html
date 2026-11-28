@@ -44,6 +44,15 @@
 <script>
 /* PWA: работает только по http(s), на file:// молча пропускаем */
 var isDev = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+/* на localhost снимаем старый service worker и чистим кеш, чтобы правки были видны сразу */
+if (isDev && navigator.serviceWorker) {
+  navigator.serviceWorker.getRegistrations().then(function (rs) {
+    rs.forEach(function (r) { r.unregister(); });
+  }).catch(function () {});
+  if (window.caches && caches.keys) {
+    caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); }).catch(function () {});
+  }
+}
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0 && !isDev) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('sw.js').catch(function () {});
