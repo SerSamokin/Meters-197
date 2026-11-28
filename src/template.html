@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="theme-color" content="#171210">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Счётчики">
+<title>Счётчики · показания и оплата</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+{{STYLES}}
+/* тост */
+#toast{
+  position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));
+  transform:translate(-50%,14px);z-index:900;
+  background:#3a2e25;border:1px solid #5b4838;color:#f6ecdd;
+  padding:11px 16px;border-radius:12px;font-size:13.5px;max-width:88vw;text-align:center;
+  opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<noscript><div style="position:fixed;inset:0;z-index:3000;background:#171210;color:#f2e9dc;padding:40px 24px;font:16px/1.5 sans-serif;text-align:center">Для работы приложения нужен JavaScript. Откройте файл в Google Chrome.</div></noscript>
+{{SPLASH}}
+<header id="appHeader"></header>
+<main id="main"></main>
+<nav class="tabs" id="tabs"></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+{{CALC}}
+</script>
+<script>
+{{APP}}
+</script>
+<script>
+/* PWA: работает только по http(s), на file:// молча пропускаем */
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>

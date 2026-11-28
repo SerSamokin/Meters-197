@@ -1,0 +1,47 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Собрать веб-бандл (src -> dist)
+        run: python3 build.py
+
+      - name: Проверить JS и HTML
+        run: |
+          python3 -m pip install --quiet esprima
+          python3 check_syntax.py
+          python3 check_html.py
+
+      - name: Положить index.html в assets APK
+        run: |
+          mkdir -p apk/app/src/main/assets
+          cp dist/index.html apk/app/src/main/assets/index.html
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        run: gradle -p apk assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: schetchiki-apk
+          path: apk/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

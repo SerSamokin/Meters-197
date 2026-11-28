@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+
+# локальные служебные скрипты
+upload_github.py
+upload_files.py
+upload_update.py
+download_apk.py
+download_run.py
+wait_run.py
+watch_build.py
+
+# сборочный мусор Android
+apk/.gradle/
+apk/build/
+apk/app/build/
+apk/local.properties
+local.properties
+*.keystore
+*.jks
