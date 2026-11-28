@@ -1,4 +1,4 @@
-package com.hermes.schetchiki;
+package ru.samokhin.meters;
 
 import android.app.Activity;
 import android.content.ContentValues;

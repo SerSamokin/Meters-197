@@ -18,3 +18,5 @@ apk/local.properties
 local.properties
 *.keystore
 *.jks
+release-key.p12
+release-key.b64
