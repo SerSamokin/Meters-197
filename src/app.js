@@ -412,6 +412,8 @@ function viewSettings() {
     '<div style="height:8px"></div>' +
     '<div class="btnrow"><button class="btn ghost sm" data-act="export-csv">Таблица CSV</button>' +
     '<button class="btn ghost sm" data-act="show-backup">Показать текст</button></div>' +
+    '<div style="height:8px"></div>' +
+    '<button class="btn ghost sm" data-act="import-paste">Вставить бэкап текстом</button>' +
     '<div class="note" style="margin-top:10px">Данные хранятся только в этом браузере на телефоне. Раз в месяц выгружайте бэкап в папку «Загрузки» — очистка Chrome удалит показания.</div>' +
     '<div style="height:10px"></div><button class="btn danger sm" data-act="clear-all">Очистить всё</button>' +
   '</div>' +
@@ -677,6 +679,12 @@ function deleteMonth(mk) {
 
 /* ---------- скачивание файла ---------- */
 function download(name, text, mime) {
+  /* в APK (WebView) blob-ссылки не работают — пишем файл через мост AndroidSave */
+  try {
+    if (window.AndroidSave && typeof window.AndroidSave.save === 'function') {
+      if (window.AndroidSave.save(name, text)) return true;
+    }
+  } catch (e) {}
   try {
     var blob = new Blob([text], { type: mime || 'application/json' });
     var a = document.createElement('a');
@@ -695,6 +703,20 @@ function backupText() {
     records: state.data.records, tariffs: state.data.tariffs,
     accounts: state.data.accounts, settings: state.data.settings
   }, null, 2);
+}
+
+/* применение бэкапа — из файла или из вставленного текста */
+function applyBackup(d) {
+  var keepFlat = flatNo();
+  state.data = {
+    v: 1,
+    records: d.records || {},
+    tariffs: (d.tariffs && d.tariffs.length) ? d.tariffs : defaultData().tariffs,
+    accounts: d.accounts || defaultData().accounts,
+    settings: d.settings || { splash: true, flat: '' }
+  };
+  if (typeof state.data.settings.flat !== 'string' || !state.data.settings.flat) state.data.settings.flat = keepFlat;
+  persist(); applyFlatChrome(); render();
 }
 
 /* ================= ДЕЙСТВИЯ ================= */
@@ -835,21 +857,49 @@ function act(name, el) {
             var d = JSON.parse(String(fr.result));
             if (!d || typeof d !== 'object' || !d.records) throw new Error('bad');
             if (!confirm('Заменить текущие данные бэкапом (' + Object.keys(d.records).length + ' записей)?')) return;
-            var keepFlat = flatNo();
-            state.data = {
-              v: 1,
-              records: d.records || {},
-              tariffs: (d.tariffs && d.tariffs.length) ? d.tariffs : defaultData().tariffs,
-              accounts: d.accounts || defaultData().accounts,
-              settings: d.settings || { splash: true, flat: '' }
-            };
-            if (typeof state.data.settings.flat !== 'string' || !state.data.settings.flat) state.data.settings.flat = keepFlat;
-            persist(); applyFlatChrome(); toast('Данные загружены'); render();
+            applyBackup(d);
+            toast('Данные загружены');
           } catch (e) { toast('Файл не подходит'); }
         };
         fr.readAsText(f);
       };
       input.click();
+      break;
+    }
+
+    case 'import-paste': {
+      var oldBox = $('pasteBox'); if (oldBox) oldBox.remove();
+      var box = document.createElement('div');
+      box.id = 'pasteBox';
+      box.className = 'card';
+      box.innerHTML = '<h2>Бэкап текстом</h2>' +
+        '<div class="note" style="margin-bottom:8px">Вставьте JSON, скопированный в старом приложении через «Показать текст».</div>' +
+        '<textarea id="pasteText" style="width:100%;height:160px;border-radius:10px;border:1px solid #453529;background:#171210;color:#f2e9dc;padding:10px;font-size:11px" placeholder="вставьте сюда текст бэкапа"></textarea>' +
+        '<div style="height:8px"></div>' +
+        '<div class="btnrow"><button class="btn sm" data-act="import-paste-apply">Импортировать</button>' +
+        '<button class="btn ghost sm" data-act="close-paste">Отмена</button></div>';
+      $('main').prepend(box);
+      box.scrollIntoView({ behavior: 'smooth' });
+      break;
+    }
+
+    case 'import-paste-apply': {
+      var ta = $('pasteText');
+      var txt = ta ? ta.value.trim() : '';
+      if (!txt) { toast('Сначала вставьте текст бэкапа'); return; }
+      try {
+        var pd = JSON.parse(txt);
+        if (!pd || typeof pd !== 'object' || !pd.records) throw new Error('bad');
+        if (!confirm('Заменить текущие данные бэкапом (' + Object.keys(pd.records).length + ' записей)?')) return;
+        applyBackup(pd);
+        var pb = $('pasteBox'); if (pb) pb.remove();
+        toast('Данные загружены');
+      } catch (e) { toast('Это не бэкап «Счётчиков»'); }
+      break;
+    }
+
+    case 'close-paste': {
+      var pb2 = $('pasteBox'); if (pb2) pb2.remove();
       break;
     }
 
