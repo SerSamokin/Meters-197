@@ -292,7 +292,7 @@ function viewInput() {
     (has ? '' : '<div class="banner">' + (prevMonth
       ? 'За ' + esc(monthLabel(mk)) + ' показаний ещё нет. Внесите их — расход посчитается от ' + esc(monthLabel(prevMonth)) + '.'
       : 'Это первый месяц. Внесите текущие показания как базу — расход появится со следующего месяца.') + '</div>') +
-    '<div class="card"><h2>Показания</h2>' + fields + '</div>' +
+    '<div class="card"><h2>Показания</h2>' + fields + photoPlate() + '</div>' +
     '<div class="card"><h2>Сумма показаний</h2><div id="liveSums"></div>' +
       '<div class="note" style="margin-top:6px">ХВС и ГВС складываются из двух точек: туалет + кухня. Пересчитывается сразу при вводе.</div></div>' +
     '<button class="btn" data-act="save">' + (has ? 'Обновить показания' : 'Сохранить показания') + '</button>' +
@@ -694,6 +694,118 @@ function bindFields() {
   }
 }
 
+/* ---------- фото счётчика: камера → OCR → показания ---------- */
+
+/* Плашка под полями. В браузере распознавания нет — так и говорим. */
+function photoPlate() {
+  return '<div class="photo">' +
+    '<button class="btn ghost" data-act="photo">' +
+      '<span class="ico">📷</span> Фото счётчика' +
+    '</button>' +
+    '<div class="note sm">Сфотографируйте табло — показания подставим в нужное поле. ' +
+      'Останется только проверить и сохранить.</div>' +
+    '<input type="file" accept="image/*" capture="environment" id="photoInput" class="hidden">' +
+  '</div>';
+}
+
+/* Открывает камеру и передаёт снимок в OCR-мост приложения */
+function photoFlow() {
+  var input = $('photoInput');
+  if (!input) return;
+  if (!window.AndroidOcr || typeof window.AndroidOcr.recognize !== 'function') {
+    toast('Распознавание работает в приложении на телефоне. Здесь можно ввести вручную.');
+    return;
+  }
+  input.value = '';
+  input.onchange = function () {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var token = 'ocr' + Date.now();
+    window.__ocrDone = function (id, text, err) {
+      if (id !== token) return;
+      if (err) { toast('Не удалось распознать: ' + err); return; }
+      if (!text || !String(text).trim()) { toast('На фото не видно текста — попробуйте ближе'); return; }
+      showPhotoDialog(String(text));
+    };
+    var reader = new FileReader();
+    reader.onload = function () {
+      try { AndroidOcr.recognize(String(reader.result), token); toast('Распознаю…'); }
+      catch (e) { toast('Сбой распознавания: ' + e); }
+    };
+    reader.onerror = function () { toast('Не удалось прочитать файл'); };
+    reader.readAsDataURL(file);
+  };
+  input.click();
+}
+
+/* Диалог подтверждения: что нашли и куда вставить */
+function showPhotoDialog(text) {
+  var mk = state.month;
+  var res = ocrParse(text);
+  var key = res.key || res.candidates[0];
+  var pv = key ? prevValue(state.data.records, mk, key) : null;
+  var options = res.candidates.map(function (k) {
+    var c = counterByKey(k);
+    return '<option value="' + k + '"' + (k === key ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+  }).join('');
+  var guessed = res.key ? '' : '<div class="note sm">Что именно на фото — не разобрал. Проверьте выбор.</div>';
+
+  var box = document.createElement('div');
+  box.className = 'photoModal';
+  box.innerHTML =
+    '<div class="sheet" role="dialog" aria-modal="true">' +
+      '<h2>Показание с фото</h2>' +
+      guessed +
+      '<label class="lbl">Счётчик</label>' +
+      '<select id="photoKey">' + options + '</select>' +
+      '<label class="lbl">Показания</label>' +
+      '<input type="text" inputmode="decimal" id="photoVal" value="' +
+        (res.value === null ? '' : esc(String(res.value))) + '" placeholder="не найдено">' +
+      '<div class="note sm" id="photoHint">' +
+        (res.value === null
+          ? 'Число на фото не нашлось — введите вручную.'
+          : 'Распознано как «' + esc(res.digits) + '». Проверьте, что это именно показания, а не номер счётчика.') +
+      '</div>' +
+      '<div class="row2">' +
+        '<button class="btn ghost" id="photoCancel">Отмена</button>' +
+        '<button class="btn" id="photoApply">Вставить</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(box);
+
+  function close() { box.remove(); }
+  box.addEventListener('click', function (e) { if (e.target === box) close(); });
+  $('photoCancel').addEventListener('click', close);
+  $('photoApply').addEventListener('click', function () {
+    var k = $('photoKey').value;
+    var raw = $('photoVal').value.trim();
+    close();
+    if (raw === '') { toast('Пустое показание — вводить нечего'); return; }
+    var n = parseNum(raw);
+    if (isNaN(n) || n < 0) { toast('Не понял число: ' + raw); return; }
+    insertPhotoValue(k, n);
+  });
+}
+
+/* Вставка в поле счётчика: значение, пересчёт сумм и та же проверка, что при ручном вводе */
+function insertPhotoValue(key, value) {
+  var inp = $('in_' + key);
+  if (!inp) { toast('Откройте «Ввод» — поле не найдено'); return; }
+  inp.value = String(value).replace('.', ',');
+  inp.classList.add('filled');
+  try { inp.dispatchEvent(new Event('input', { bubbles: true })); }
+  catch (e) {
+    var ev = document.createEvent('Event'); ev.initEvent('input', true, true); inp.dispatchEvent(ev);
+  }
+  var c = counterByKey(key);
+  toast('Вставлено: ' + c.short + ' — ' + String(value));
+}
+
+function counterByKey(key) {
+  for (var i = 0; i < COUNTERS.length; i++) if (COUNTERS[i].key === key) return COUNTERS[i];
+  return { key: key, name: key, short: key, unit: '' };
+}
+
 /* ---------- сохранение показаний ---------- */
 function saveReadings(btn) {
   var mk = state.month;
@@ -807,6 +919,8 @@ function act(name, el) {
     }
 
     case 'save': saveReadings(el); break;
+
+    case 'photo': photoFlow(); break;
 
     case 'del-month':
       if (confirm('Удалить показания за ' + monthLabel(state.month) + '?')) deleteMonth(state.month);

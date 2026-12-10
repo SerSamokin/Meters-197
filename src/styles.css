@@ -266,3 +266,38 @@ nav.tabs button.on{color:var(--brass2)}
   letter-spacing:2px;font-variant-numeric:tabular-nums;
 }
 #flatGate input:focus{outline:none;border-color:var(--brass)}
+
+/* ---------- фото счётчика ---------- */
+.photo{margin-top:14px;padding-top:14px;border-top:1px dashed var(--line)}
+.photo .btn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.photo .ico{font-size:17px;line-height:1}
+.note.sm{font-size:11.5px;margin-top:8px}
+.field input.filled{border-color:var(--brass);background:#2e2620}
+
+/* нижний лист подтверждения */
+.photoModal{
+  position:fixed;inset:0;z-index:1200;display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(10,7,5,.72);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
+  animation:fadeIn .16s ease;
+}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.photoModal .sheet{
+  width:100%;max-width:520px;background:var(--card);
+  border:1px solid var(--line);border-bottom:0;
+  border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));
+  box-shadow:0 -14px 44px rgba(0,0,0,.55);
+  animation:sheetUp .2s ease;
+}
+@keyframes sheetUp{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+.photoModal h2{margin:0 0 10px;font-size:18px}
+.photoModal .lbl{display:block;margin:12px 0 5px;font-size:11px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--muted)}
+.photoModal select,.photoModal input{
+  width:100%;height:50px;border-radius:12px;border:1px solid var(--line);
+  background:var(--bg2);color:var(--text);padding:0 12px;font-size:17px;
+  font-variant-numeric:tabular-nums;
+}
+.photoModal select:focus,.photoModal input:focus{outline:none;border-color:var(--brass)}
+.photoModal .row2{display:flex;gap:10px;margin-top:16px}
+.photoModal .row2 .btn{flex:1}
+#photoVal{font-size:22px;letter-spacing:1px;text-align:center}

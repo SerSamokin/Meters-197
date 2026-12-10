@@ -1,15 +1,19 @@
 package ru.samokhin.meters;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -17,6 +21,16 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import androidx.core.content.FileProvider;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -29,7 +43,13 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE = 1001;
+    private static final int REQ_CAMERA = 1002;
     private static final String AUTOBACKUP = "schetchiki-autobackup.json";
+    private static final String PHOTO_DIR = "photos";
+
+    /* OCR счётчика: офлайн-модель ML Kit, интернет не нужен */
+    private TextRecognizer ocr;
+    private Uri cameraUri;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -52,6 +72,10 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb,
                                              FileChooserParams params) {
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+
+                /* input с capture="environment" — это фото счётчика: сразу камера */
+                if (params != null && params.isCaptureEnabled() && openCamera(cb)) return true;
+
                 filePathCallback = cb;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -69,6 +93,10 @@ public class MainActivity extends Activity {
         /* мост: запись бэкапа в «Загрузки» и чтение авто-копии */
         web.addJavascriptInterface(new Bridge(), "AndroidSave");
 
+        /* мост распознавания: фото -> текст табло */
+        ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        web.addJavascriptInterface(new OcrBridge(), "AndroidOcr");
+
         web.setBackgroundColor(0xFF171210);
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -85,7 +113,35 @@ public class MainActivity extends Activity {
             filePathCallback = null;
             return;
         }
+        if (req == REQ_CAMERA) {
+            Uri[] out = (res == RESULT_OK && cameraUri != null) ? new Uri[]{cameraUri} : null;
+            if (filePathCallback != null) filePathCallback.onReceiveValue(out);
+            filePathCallback = null;
+            cameraUri = null;
+            return;
+        }
         super.onActivityResult(req, res, data);
+    }
+
+    /* фото счётчика: контент-провайдер вместо file:// (его Android не отдаёт наружу) */
+    private boolean openCamera(ValueCallback<Uri[]> cb) {
+        try {
+            File dir = new File(getCacheDir(), PHOTO_DIR);
+            if (!dir.exists() && !dir.mkdirs()) return false;
+            File shot = new File(dir, "counter-" + System.currentTimeMillis() + ".jpg");
+            cameraUri = FileProvider.getUriForFile(this, getPackageName() + ".files", shot);
+            filePathCallback = cb;
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            i.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+            i.setClipData(ClipData.newRawUri("", cameraUri));
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(i, REQ_CAMERA);
+            return true;
+        } catch (Exception e) {
+            filePathCallback = null;
+            cameraUri = null;
+            return false;
+        }
     }
 
     @Override
@@ -97,6 +153,55 @@ public class MainActivity extends Activity {
             return true;
         }
         return super.onKeyDown(code, event);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (ocr != null) { ocr.close(); ocr = null; }
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+
+    /** распознавание табло счётчика: dataUrl из JS -> текст обратно в JS */
+    public class OcrBridge {
+        @JavascriptInterface
+        public void recognize(final String dataUrl, final String token) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    Bitmap bmp;
+                    try {
+                        String s = dataUrl == null ? "" : dataUrl;
+                        int comma = s.indexOf(',');
+                        if (comma < 0) { ocrDone(token, "", "фото не получено"); return; }
+                        byte[] bytes = Base64.decode(s.substring(comma + 1), Base64.DEFAULT);
+                        bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    } catch (Exception e) {
+                        ocrDone(token, "", "не удалось прочитать фото");
+                        return;
+                    }
+                    if (bmp == null) { ocrDone(token, "", "не удалось открыть фото"); return; }
+                    if (ocr == null) { ocrDone(token, "", "распознавание недоступно"); return; }
+                    ocr.process(InputImage.fromBitmap(bmp, 0))
+                       .addOnSuccessListener((Text text) -> ocrDone(token, text.getText(), null))
+                       .addOnFailureListener((Exception e) ->
+                          ocrDone(token, "", e.getMessage() == null ? "ошибка распознавания" : e.getMessage()));
+                }
+            }).start();
+        }
+    }
+
+    private void ocrDone(final String token, final String text, final String err) {
+        final String js = "window.__ocrDone && window.__ocrDone(" +
+                JSONObject.quote(token) + "," +
+                JSONObject.quote(text == null ? "" : text) + "," +
+                (err == null ? "null" : JSONObject.quote(err)) + ")";
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (web != null) web.evaluateJavascript(js, null);
+            }
+        });
     }
 
     /** файлы бэкапа в «Загрузках» */

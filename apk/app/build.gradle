@@ -45,4 +45,9 @@ android {
     }
 }
 
-// Зависимостей нет: WebView — часть системы.
+// WebView — часть системы; добавлены только распознавание с фото и FileProvider.
+// ML Kit: офлайн-OCR на устройстве, интернет не нужен (модель входит в APK).
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

@@ -254,3 +254,97 @@ function toCSV(data) {
     }).join(';');
   }).join('\r\n');
 }
+
+/* ================= Распознавание фото счётчика ================= */
+/* Текст с фото приходит из OCR (ML Kit). Здесь только разбор:
+   какой это счётчик и какое на табло показание. Чистые функции — без DOM,
+   чтобы их можно было проверить отдельно (см. test_ocr.py). */
+
+var OCR_KEYWORDS = {
+  cold: /(ХОЛОД|ХВС|ХОЛ[.\s]|ХОЛ$)/,
+  hot:  /(ГОРЯЧ|ГВС|ГОР[.\s]|ГОР$)/,
+  elec: /(ЭЛЕКТР|КВТ|СВЕТ|ЭНЕРГ)/,
+  gas:  /(ГАЗ)/
+};
+
+function ocrNorm(text) {
+  return String(text || '').toUpperCase().replace(/Ё/g, 'Е').replace(/\s+/g, ' ');
+}
+
+/* какой счётчик на фото: key, либо candidates при неоднозначности */
+function ocrGuessCounter(text) {
+  var t = ocrNorm(text);
+  var cold = OCR_KEYWORDS.cold.test(t);
+  var hot = OCR_KEYWORDS.hot.test(t);
+  var elec = OCR_KEYWORDS.elec.test(t);
+  var gas = OCR_KEYWORDS.gas.test(t);
+  var kitchen = /(КУХН|КУХ)/.test(t);
+  var toilet = /(ТУАЛЕТ|ТУАЛ|САНУЗЕЛ|С\/У)/.test(t);
+
+  if (elec) return { key: 'elec', candidates: ['elec'], resource: 'elec' };
+  if (gas) return { key: 'gas', candidates: ['gas'], resource: 'gas' };
+
+  if (cold && kitchen) return { key: 'hv_kitchen', candidates: ['hv_kitchen'], resource: 'cold' };
+  if (cold && toilet)  return { key: 'hv_toilet',  candidates: ['hv_toilet'],  resource: 'cold' };
+  if (hot && kitchen)  return { key: 'gv_kitchen', candidates: ['gv_kitchen'], resource: 'hot' };
+  if (hot && toilet)   return { key: 'gv_toilet',  candidates: ['gv_toilet'],  resource: 'hot' };
+
+  /* вода без точки — не угадываем, даём выбрать */
+  if (cold) return { key: null, candidates: ['hv_toilet', 'hv_kitchen'], resource: 'cold' };
+  if (hot)  return { key: null, candidates: ['gv_toilet', 'gv_kitchen'], resource: 'hot' };
+
+  /* просто «вода/водомер» — четыре водяных точки, не электро и не газ */
+  if (/(ВОДА|ВОДЫ|ВОДОМЕР)/.test(t)) {
+    return { key: null, candidates: ['hv_toilet', 'gv_toilet', 'hv_kitchen', 'gv_kitchen'], resource: null };
+  }
+
+  return { key: null, candidates: COUNTERS.map(function (c) { return c.key; }), resource: null };
+}
+
+/* числа-кандидаты на показание: целая часть 4–8 цифр.
+   Дробную часть (красные барабаны) отбрасываем — в квитанцию идёт целая. */
+function ocrNumbers(text) {
+  var t = ocrNorm(text);
+  /* 00123,456 и 00123.456 -> 00123 ; 1 234 567 -> 1234567 */
+  t = t.replace(/(\d{3,8})[.,]\d{1,3}(?!\d)/g, '$1');
+  t = t.replace(/(\d)[\s ](\d{3})(?!\d)/g, '$1$2');
+  var out = [];
+  var re = /\d+/g, m;
+  while ((m = re.exec(t)) !== null) {
+    var digits = m[0];
+    var before = t.slice(Math.max(0, m.index - 6), m.index);
+    var num = parseInt(digits, 10);
+    if (digits.length < 4 || digits.length > 8) continue;          /* л/с, телефоны, мелочь */
+    if (/Л\/С|ЛИЦ|№|ТЕЛ/.test(before)) continue;                    /* подпись «л/с 367312067» */
+    if (digits.length === 4 && num >= 1900 && num <= 2100) continue;/* год */
+    out.push({ value: num, digits: digits, index: m.index });
+  }
+  return out;
+}
+
+/* лучшее показание: самое длинное, при равной длине — самое частое; проверка на правдоподобность */
+function ocrPickReading(text, prevValue) {
+  var nums = ocrNumbers(text);
+  if (!nums.length) return null;
+  nums.sort(function (a, b) { return (b.digits.length - a.digits.length) || (b.value - a.value); });
+  var best = nums[0];
+  if (typeof prevValue === 'number' && isFinite(prevValue) && prevValue > 0) {
+    var plausible = nums.filter(function (n) { return n.value >= prevValue && n.value < prevValue * 10; });
+    if (plausible.length) best = plausible[0];
+  }
+  return { value: best.value, digits: best.digits, all: nums };
+}
+
+/* один вызов: текст с фото + прошлое показание -> что вставлять */
+function ocrParse(text, prevValue) {
+  var guess = ocrGuessCounter(text);
+  var pick = ocrPickReading(text, prevValue);
+  return {
+    key: guess.key,
+    candidates: guess.candidates,
+    resource: guess.resource,
+    value: pick ? pick.value : null,
+    digits: pick ? pick.digits : '',
+    numbers: pick ? pick.all : []
+  };
+}

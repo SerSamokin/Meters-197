@@ -27,6 +27,8 @@ jobs:
           python3 -m pip install --quiet esprima
           python3 check_syntax.py
           python3 check_html.py
+          python3 test_calc.py
+          python3 test_ocr.py
 
       - name: Положить index.html в assets APK
         run: |
