@@ -150,3 +150,20 @@ OK   читаемость: нет показаний -> False цифры таб�
 
 Раунд 2 (номер счётчика + ошибка нечитаемого фото): 23 вызова API, вход 31 689, выход
 28 846, кэш 3 487 616, $0.0325; по часам с 09:02:48 до 09:05:57 MSK.
+
+## Сборка APK
+
+- Ветка `exp/flash-photo`, тег `v1.8-flash-photo`, versionName `1.8-flash`, versionCode 10.
+- CI run 48499641774 — success.
+- APK: https://github.com/SerSamokin/Meters-197/releases/download/v1.8-flash-photo/schetchiki.apk
+- Размер 45 729 822 байт, sha256 `e1e6997965dfb1f2744471bd983d418d938977e7d90c87926277a721e0fb57b3`.
+
+Две вещи, без которых сборка не проходила (исправлены и закоммичены): в `gradle.properties`
+стояло `android.useAndroidX=false` — ML Kit это AndroidX-библиотека, сборка падала;
+`androidx.core` тянет старые `kotlin-stdlib-jdk7/jdk8` 1.6.21, а ML Kit — `kotlin-stdlib` 1.8.22,
+классы дублировались и падал `checkReleaseDuplicateClasses` — версии выровнены через
+`resolutionStrategy.force`.
+
+Обе тестовые версии (Flash и Pro) имеют один `applicationId` `ru.samokhin.meters` и одну
+подпись, поэтому вторая установка заменяет первую; данные и настройки при этом сохраняются.
+Вернуть предыдущую версию — поставить её APK ещё раз.
