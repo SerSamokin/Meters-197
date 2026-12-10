@@ -116,5 +116,15 @@ $ python3 test_calc.py
 
 ## Сборка APK
 
-- Тег: `v1.8-pro-photo`, ветка `exp/pro-photo`, versionName `1.8-pro`, versionCode 10.
-- APK публикуется в Releases репозитория SerSamokin/Meters-197.
+- Ветка `exp/pro-photo`, тег `v1.8-pro-photo`, versionName `1.8-pro`, versionCode 10.
+- CI run 48498314202 — success (вторая попытка).
+- APK: https://github.com/SerSamokin/Meters-197/releases/download/v1.8-pro-photo/schetchiki.apk
+- Размер 45 585 588 байт, sha256 `93a2d8e180ace848940a513fe25900a0e1eb3d00cb0226a43efd88b38f122bbd`.
+
+Первая сборка упала на шаге Gradle: в `gradle.properties` стояло `android.useAndroidX=false`,
+а ML Kit — AndroidX-библиотека. После переключения на `true` сборка прошла без других правок
+(в отличие от версии Flash, где дополнительно пришлось выравнивать версии `kotlin-stdlib`).
+
+Обе тестовые версии (Flash и Pro) имеют один `applicationId` `ru.samokhin.meters` и одну
+подпись, поэтому вторая установка заменяет первую; данные и настройки при этом сохраняются.
+Вернуть предыдущую версию — поставить её APK ещё раз.
