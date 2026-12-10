@@ -301,3 +301,5 @@ nav.tabs button.on{color:var(--brass2)}
 .photoModal .row2{display:flex;gap:10px;margin-top:16px}
 .photoModal .row2 .btn{flex:1}
 #photoVal{font-size:22px;letter-spacing:1px;text-align:center}
+
+.photoWarn{color:#e8b06a;font-size:12px;margin:8px 0 0;line-height:1.4}

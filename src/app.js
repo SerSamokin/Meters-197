@@ -721,34 +721,74 @@ function photoFlow() {
     var file = input.files && input.files[0];
     if (!file) return;
     var token = 'ocr' + Date.now();
-    window.__ocrDone = function (id, text, err) {
+    window.__ocrDone = function (id, text, err, metaJson) {
       if (id !== token) return;
-      if (err) { toast('Не удалось распознать: ' + err); return; }
-      if (!text || !String(text).trim()) { toast('На фото не видно текста — попробуйте ближе'); return; }
+      if (err) { showPhotoError(err); return; }
+      var meta = null;
+      try { meta = metaJson ? JSON.parse(metaJson) : null; } catch (e) { meta = null; }
+      var guess = ocrGuessCounter(text);
+      var prev = guess.key ? prevValue(state.data.records, state.month, guess.key) : null;
+      var parsed = ocrParse(String(text || ''), prev ? prev.value : undefined);
+      var check = ocrCheck(String(text || ''), parsed, meta);
+      if (!check.ok) { showPhotoError(check.reason || 'фото не читаемо'); return; }
       showPhotoDialog(String(text));
     };
     var reader = new FileReader();
     reader.onload = function () {
       try { AndroidOcr.recognize(String(reader.result), token); toast('Распознаю…'); }
-      catch (e) { toast('Сбой распознавания: ' + e); }
+      catch (e) { showPhotoError('сбой распознавания: ' + e); }
     };
-    reader.onerror = function () { toast('Не удалось прочитать файл'); };
+    reader.onerror = function () { showPhotoError('не удалось прочитать файл снимка'); };
     reader.readAsDataURL(file);
   };
   input.click();
 }
 
+/* Снимок не годится: говорим прямо и сразу даём переснять */
+function showPhotoError(reason) {
+  var box = document.createElement('div');
+  box.className = 'photoModal';
+  box.innerHTML =
+    '<div class="sheet" role="dialog" aria-modal="true">' +
+      '<h2>Фото не читаемо</h2>' +
+      '<div class="note">' + esc(reason || 'не удалось разобрать табло') + '. ' +
+        'Переснимите: табло целиком, ближе, без блика, цифры резко.</div>' +
+      '<div class="row2">' +
+        '<button class="btn ghost" id="photoManual">Ввести вручную</button>' +
+        '<button class="btn" id="photoRetry">Переснять</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(box);
+  function close() { box.remove(); }
+  box.addEventListener('click', function (e) { if (e.target === box) close(); });
+  $('photoManual').addEventListener('click', close);
+  $('photoRetry').addEventListener('click', function () { close(); photoFlow(); });
+}
+
 /* Диалог подтверждения: что нашли и куда вставить */
 function showPhotoDialog(text) {
   var mk = state.month;
-  var res = ocrParse(text);
-  var key = res.key || res.candidates[0];
+  var guess = ocrGuessCounter(text);
+  var key = guess.key || guess.candidates[0];
   var pv = key ? prevValue(state.data.records, mk, key) : null;
-  var options = res.candidates.map(function (k) {
+  var res = ocrParse(text, pv ? pv.value : undefined);
+
+  var options = guess.candidates.map(function (k) {
     var c = counterByKey(k);
     return '<option value="' + k + '"' + (k === key ? ' selected' : '') + '>' + esc(c.name) + '</option>';
   }).join('');
-  var guessed = res.key ? '' : '<div class="note sm">Что именно на фото — не разобрал. Проверьте выбор.</div>';
+
+  var serials = (res.serials || []).map(function (s) { return s.digits; });
+  var serialNote = serials.length
+    ? '<div class="note sm">Номер счётчика на фото: ' + esc(serials.join(', ')) +
+      ' — в показания не берём.</div>'
+    : '';
+  var guessed = guess.key ? '' :
+    '<div class="note sm">Что именно на фото — не разобрал. Проверьте выбор.</div>';
+  var suspect = (res.value !== null && pv && res.value < pv.value)
+    ? '<div class="warn photoWarn">Это меньше прошлого показания (' + esc(fmtTxt(pv.value)) +
+      '). Похоже, число с фото — не показания.</div>'
+    : '';
 
   var box = document.createElement('div');
   box.className = 'photoModal';
@@ -756,6 +796,8 @@ function showPhotoDialog(text) {
     '<div class="sheet" role="dialog" aria-modal="true">' +
       '<h2>Показание с фото</h2>' +
       guessed +
+      serialNote +
+      suspect +
       '<label class="lbl">Счётчик</label>' +
       '<select id="photoKey">' + options + '</select>' +
       '<label class="lbl">Показания</label>' +
@@ -764,7 +806,7 @@ function showPhotoDialog(text) {
       '<div class="note sm" id="photoHint">' +
         (res.value === null
           ? 'Число на фото не нашлось — введите вручную.'
-          : 'Распознано как «' + esc(res.digits) + '». Проверьте, что это именно показания, а не номер счётчика.') +
+          : 'Распознано как «' + esc(res.digits) + '». Проверьте, что это показания, а не номер счётчика.') +
       '</div>' +
       '<div class="row2">' +
         '<button class="btn ghost" id="photoCancel">Отмена</button>' +

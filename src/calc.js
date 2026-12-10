@@ -301,8 +301,17 @@ function ocrGuessCounter(text) {
   return { key: null, candidates: COUNTERS.map(function (c) { return c.key; }), resource: null };
 }
 
-/* числа-кандидаты на показание: целая часть 4–8 цифр.
-   Дробную часть (красные барабаны) отбрасываем — в квитанцию идёт целая. */
+/* Номер счётчика — не показания: 9+ цифр, либо рядом подпись «№», «зав.», «сер.»,
+   «номер», «счётчик». Такие числа не выбрасываем молча: их видно в диалоге. */
+function ocrIsSerial(digits, before, after) {
+  if (digits.length >= 9) return true;
+  if (/(№|ЗАВ|СЕР\.?\s|НОМЕР|СЧЕТЧИК)/.test(before)) return true;
+  if (/^(ЗАВ|СЕР|НОМ)/.test(after)) return true;
+  return false;
+}
+
+/* числа с фото: целая часть, дробная отбрасывается (00123,456 -> 00123).
+   Каждому числу ставим признак «это заводской номер», а не показание. */
 function ocrNumbers(text) {
   var t = ocrNorm(text);
   /* 00123,456 и 00123.456 -> 00123 ; 1 234 567 -> 1234567 */
@@ -310,29 +319,76 @@ function ocrNumbers(text) {
   t = t.replace(/(\d)[\s ](\d{3})(?!\d)/g, '$1$2');
   var out = [];
   var re = /\d+/g, m;
+  var prevEnd = 0;
   while ((m = re.exec(t)) !== null) {
     var digits = m[0];
-    var before = t.slice(Math.max(0, m.index - 6), m.index);
     var num = parseInt(digits, 10);
-    if (digits.length < 4 || digits.length > 8) continue;          /* л/с, телефоны, мелочь */
-    if (/Л\/С|ЛИЦ|№|ТЕЛ/.test(before)) continue;                    /* подпись «л/с 367312067» */
-    if (digits.length === 4 && num >= 1900 && num <= 2100) continue;/* год */
-    out.push({ value: num, digits: digits, index: m.index });
+    /* подпись «№» относится только к ближайшему числу: смотрим текст ПОСЛЕ
+       предыдущего числа, иначе «№ 12345678 00123» пометит номером оба */
+    var before = t.slice(prevEnd, m.index);
+    var after = t.slice(m.index + digits.length, m.index + digits.length + 12);
+    prevEnd = m.index + digits.length;
+    if (digits.length < 4 || digits.length > 12) continue;   /* мелочь и телефоны */
+    if (/Л\/С|ЛИЦ|ТЕЛ/.test(before)) continue;                /* лицевой счёт */
+    if (digits.length === 4 && num >= 1900 && num <= 2100) continue; /* год */
+    out.push({ value: num, digits: digits, index: m.index,
+               serial: ocrIsSerial(digits, before, after) });
   }
   return out;
 }
 
-/* лучшее показание: самое длинное, при равной длине — самое частое; проверка на правдоподобность */
+function ocrPack(best, all) {
+  return {
+    value: best.value,
+    digits: best.digits,
+    serials: all.filter(function (n) { return n.serial; }),
+    all: all
+  };
+}
+
+/* лучшее показание. Порядок: продолжение прошлого -> обычный формат табло (5–7 цифр)
+   -> любое оставшееся. Заводской номер (8–12 цифр) так не выигрывает у показаний. */
 function ocrPickReading(text, prevValue) {
-  var nums = ocrNumbers(text);
+  var all = ocrNumbers(text);
+  var nums = all.filter(function (n) { return !n.serial; });
   if (!nums.length) return null;
-  nums.sort(function (a, b) { return (b.digits.length - a.digits.length) || (b.value - a.value); });
-  var best = nums[0];
+
   if (typeof prevValue === 'number' && isFinite(prevValue) && prevValue > 0) {
-    var plausible = nums.filter(function (n) { return n.value >= prevValue && n.value < prevValue * 10; });
-    if (plausible.length) best = plausible[0];
+    var plausible = nums.filter(function (n) {
+      return n.digits.length <= 8 && n.value >= prevValue && n.value < prevValue * 10;
+    });
+    if (plausible.length) {
+      plausible.sort(function (a, b) { return (b.digits.length - a.digits.length) || (b.value - a.value); });
+      return ocrPack(plausible[0], all);
+    }
   }
-  return { value: best.value, digits: best.digits, all: nums };
+
+  var usual = nums.filter(function (n) { return n.digits.length >= 5 && n.digits.length <= 7; });
+  if (usual.length) {
+    usual.sort(function (a, b) { return (b.digits.length - a.digits.length) || (b.value - a.value); });
+    return ocrPack(usual[0], all);
+  }
+
+  var rest = nums.filter(function (n) { return n.digits.length <= 8; });
+  if (!rest.length) return null;
+  rest.sort(function (a, b) { return (b.digits.length - a.digits.length) || (b.value - a.value); });
+  return ocrPack(rest[0], all);
+}
+
+/* Годен ли снимок вообще. Кривое/смазанное/мелкое фото — это ошибка с просьбой
+   переснять, а не «показаний нет»: иначе человек вставит мусор или уйдёт ни с чем. */
+function ocrCheck(text, parsed, meta) {
+  var t = ocrNorm(text);
+  var letters = (t.match(/[А-ЯA-Z]/g) || []).length;
+  var digits = (t.match(/\d/g) || []).length;
+  var m = meta || {};
+
+  if (m.width && m.width < 480) return { ok: false, reason: 'снимок слишком мелкий', retry: true };
+  if (m.sharp && m.sharp < 4 && digits < 6) return { ok: false, reason: 'снимок смазан', retry: true };
+  if (letters + digits < 8) return { ok: false, reason: 'на фото почти нет текста', retry: true };
+  if (digits < 4) return { ok: false, reason: 'цифры табло не видны', retry: true };
+  if (!parsed || parsed.value === null) return { ok: false, reason: 'показания не нашлись', retry: true };
+  return { ok: true, reason: '' };
 }
 
 /* один вызов: текст с фото + прошлое показание -> что вставлять */
@@ -345,6 +401,7 @@ function ocrParse(text, prevValue) {
     resource: guess.resource,
     value: pick ? pick.value : null,
     digits: pick ? pick.digits : '',
+    serials: pick ? pick.serials : [],
     numbers: pick ? pick.all : []
   };
 }

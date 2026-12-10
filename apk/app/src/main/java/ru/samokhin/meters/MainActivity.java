@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** распознавание табло счётчика: dataUrl из JS -> текст обратно в JS */
+    /** распознавание табло счётчика: dataUrl из JS -> текст и метаданные обратно в JS */
     public class OcrBridge {
         @JavascriptInterface
         public void recognize(final String dataUrl, final String token) {
@@ -173,29 +173,78 @@ public class MainActivity extends Activity {
                     try {
                         String s = dataUrl == null ? "" : dataUrl;
                         int comma = s.indexOf(',');
-                        if (comma < 0) { ocrDone(token, "", "фото не получено"); return; }
+                        if (comma < 0) { ocrDone(token, "", "фото не получено", null); return; }
                         byte[] bytes = Base64.decode(s.substring(comma + 1), Base64.DEFAULT);
                         bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                     } catch (Exception e) {
-                        ocrDone(token, "", "не удалось прочитать фото");
+                        ocrDone(token, "", "не удалось прочитать фото", null);
                         return;
                     }
-                    if (bmp == null) { ocrDone(token, "", "не удалось открыть фото"); return; }
-                    if (ocr == null) { ocrDone(token, "", "распознавание недоступно"); return; }
+                    if (bmp == null) { ocrDone(token, "", "не удалось открыть фото", null); return; }
+                    if (ocr == null) { ocrDone(token, "", "распознавание недоступно", null); return; }
+
+                    final int w = bmp.getWidth(), h = bmp.getHeight();
+                    final double sharp = sharpness(bmp);
+                    final String meta = metaJson(w, h, sharp);
+
+                    if (w < 480) { ocrDone(token, "", "снимок слишком мелкий", meta); return; }
+
                     ocr.process(InputImage.fromBitmap(bmp, 0))
-                       .addOnSuccessListener((Text text) -> ocrDone(token, text.getText(), null))
+                       .addOnSuccessListener((Text text) -> ocrDone(token, text.getText(), null, meta))
                        .addOnFailureListener((Exception e) ->
-                          ocrDone(token, "", e.getMessage() == null ? "ошибка распознавания" : e.getMessage()));
+                          ocrDone(token, "", e.getMessage() == null ? "ошибка распознавания" : e.getMessage(), meta));
                 }
             }).start();
         }
     }
 
-    private void ocrDone(final String token, final String text, final String err) {
+    /* Метаданные снимка для честной оценки «читаемо ли»: размер и резкость.
+       Резкость — средний модуль лапласиана по уменьшенной копии (0..255). */
+    private static String metaJson(int w, int h, double sharp) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("width", w);
+            o.put("height", h);
+            o.put("sharp", Math.round(sharp * 10) / 10.0);
+            return o.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static double sharpness(Bitmap src) {
+        int w = src.getWidth(), h = src.getHeight();
+        if (w < 8 || h < 8) return 0;
+        int tw = 240, th = Math.max(1, h * tw / w);
+        if (th < 3) return 0;
+        Bitmap small = Bitmap.createScaledBitmap(src, tw, th, true);
+        int[] px = new int[tw * th];
+        small.getPixels(px, 0, tw, 0, 0, tw, th);
+        if (small != src) small.recycle();
+        double sum = 0;
+        int n = 0;
+        for (int y = 1; y < th - 1; y++) {
+            for (int x = 1; x < tw - 1; x++) {
+                int i = y * tw + x;
+                int g = gray(px[i]);
+                double lap = 4.0 * g - gray(px[i - 1]) - gray(px[i + 1]) - gray(px[i - tw]) - gray(px[i + tw]);
+                sum += Math.abs(lap);
+                n++;
+            }
+        }
+        return n == 0 ? 0 : sum / n;
+    }
+
+    private static int gray(int c) {
+        return (((c >> 16) & 0xFF) * 299 + ((c >> 8) & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+    }
+
+    private void ocrDone(final String token, final String text, final String err, final String meta) {
         final String js = "window.__ocrDone && window.__ocrDone(" +
                 JSONObject.quote(token) + "," +
                 JSONObject.quote(text == null ? "" : text) + "," +
-                (err == null ? "null" : JSONObject.quote(err)) + ")";
+                (err == null ? "null" : JSONObject.quote(err)) + "," +
+                (meta == null ? "null" : JSONObject.quote(meta)) + ")";
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
