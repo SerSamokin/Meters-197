@@ -51,3 +51,12 @@ dependencies {
     implementation 'androidx.core:core:1.13.1'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
+
+/* androidx.core тянет старые kotlin-stdlib-jdk7/jdk8 (1.6.21), а ML Kit — kotlin-stdlib 1.8.22:
+   классы дублируются и сборка падает на checkReleaseDuplicateClasses. Выравниваем версии. */
+configurations.all {
+    resolutionStrategy.force(
+        'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22',
+        'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    )
+}
