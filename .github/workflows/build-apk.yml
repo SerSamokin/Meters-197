@@ -70,7 +70,19 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build release APK
-        run: gradle -p apk assembleRelease --no-daemon
+        run: |
+          set -o pipefail
+          gradle -p apk assembleRelease --no-daemon 2>&1 | tee build.log
+
+      - name: Лог сборки в релиз при падении
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-log-${{ github.run_id }}
+          name: Лог сборки ${{ github.run_id }}
+          body: Лог Gradle упавшей сборки
+          files: build.log
+          fail_on_unmatched_files: false
 
       - name: Проверить подпись и собрать APK для раздачи
         run: |
