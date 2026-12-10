@@ -24,8 +24,8 @@ android {
         applicationId 'ru.samokhin.meters'
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName '1.8'
+        versionCode 10
+        versionName '1.8-pro'
     }
 
     buildTypes {
@@ -45,4 +45,8 @@ android {
     }
 }
 
-// Зависимостей нет: WebView — часть системы.
+dependencies {
+    // WebView — часть системы. Единственная внешняя зависимость —
+    // офлайн-распознавание текста с фото (ML Kit, модель зашита в APK, интернет не нужен).
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

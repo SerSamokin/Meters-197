@@ -27,6 +27,7 @@ jobs:
           python3 -m pip install --quiet esprima
           python3 check_syntax.py
           python3 check_html.py
+          python3 test_calc.py
 
       - name: Положить index.html в assets APK
         run: |
@@ -89,13 +90,12 @@ jobs:
       - name: Опубликовать APK в Releases (прямая ссылка без логина)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.8
-          name: Счётчики 1.8
+          tag_name: v1.8-pro-photo
+          name: Счётчики 1.8 — фото счётчика (Pro)
           body: |
-            В «Тарифах» появился блок «О приложении»: версия, дата сборки, автор, ссылка на исходники.
-            Плюс всё из 1.5–1.7: авто-копия архива, плавные шарики, постоянная подпись.
+            Тестовая сборка: фото счётчика → офлайн-распознавание (ML Kit) → подстановка показания.
+            Версия сделана моделью deepseek-v4-pro. Подробности — в REPORT.md ветки exp/pro-photo.
 
-            Архив не теряется: авто-копия в «Загрузках» и самовосстановление при пустом хранилище.
-            Обновление ставится поверх, данные сохраняются.
+            Всё остальное как в 1.8: тарифы, архив, авто-копия, постоянная подпись.
           files: out/schetchiki.apk
           fail_on_unmatched_files: true

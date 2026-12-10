@@ -5,6 +5,10 @@ import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +22,16 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import com.google.android.gms.tasks.OnFailureListener;
+import com.google.android.gms.tasks.OnSuccessListener;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
+import org.json.JSONObject;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -29,7 +43,13 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> filePathCallback;
     private static final int REQ_FILE = 1001;
+    private static final int REQ_CAMERA = 1002;
     private static final String AUTOBACKUP = "schetchiki-autobackup.json";
+
+    /* временный снимок для распознавания показаний */
+    private Uri cameraUri;
+    /* ML Kit распознаватель текста (офлайн, модель зашита в APK) */
+    private TextRecognizer recognizer;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -53,6 +73,17 @@ public class MainActivity extends Activity {
                                              FileChooserParams params) {
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                 filePathCallback = cb;
+
+                /* <input capture="environment"> — съёмка табло счётчика:
+                   открываем системную камеру, результат распознаём сами (мост AndroidOcr) */
+                try {
+                    if (params.isCaptureEnabled()) {
+                        return startCameraCapture();
+                    }
+                } catch (Exception ignored) {
+                }
+
+                /* обычный выбор файла (бэкап JSON) — прежнее поведение */
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
@@ -68,10 +99,49 @@ public class MainActivity extends Activity {
 
         /* мост: запись бэкапа в «Загрузки» и чтение авто-копии */
         web.addJavascriptInterface(new Bridge(), "AndroidSave");
+        /* мост: офлайн-распознавание текста с фото */
+        web.addJavascriptInterface(new OcrBridge(), "AndroidOcr");
+
+        /* ML Kit: модель распознавания зашита в APK, интернет не нужен */
+        try {
+            recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        } catch (Exception e) {
+            recognizer = null;
+        }
 
         web.setBackgroundColor(0xFF171210);
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    /** запускает системную камеру, фото пишется в content:// через MediaStore */
+    private boolean startCameraCapture() {
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Images.Media.DISPLAY_NAME,
+                    "schetchiki_" + System.currentTimeMillis() + ".jpg");
+            cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            if (Build.VERSION.SDK_INT >= 29) {
+                cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES);
+            }
+            cameraUri = getContentResolver().insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            if (cameraUri == null) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = null;
+                return false;
+            }
+            Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            cam.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+            cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(cam, REQ_CAMERA);
+            return true;
+        } catch (Exception e) {
+            if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+            return false;
+        }
     }
 
     @Override
@@ -85,18 +155,129 @@ public class MainActivity extends Activity {
             filePathCallback = null;
             return;
         }
+        if (req == REQ_CAMERA) {
+            /* JS-инпуту файл не отдаём — результат уходит в JS через мост onText */
+            if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+            if (res == RESULT_OK && cameraUri != null) {
+                runOcr(cameraUri);
+            }
+            /* отмена съёмки — просто закрываем, ничего не распознаём */
+            return;
+        }
         super.onActivityResult(req, res, data);
     }
 
-    @Override
-    public boolean onKeyDown(int code, KeyEvent event) {
-        if (code == KeyEvent.KEYCODE_BACK && web != null) {
-            if (web.canGoBack()) { web.goBack(); return true; }
-            // на главном экране приложения — сворачиваем, а не выходим
-            moveTaskToBack(true);
-            return true;
+    /** декодирует снимок и прогоняет через ML Kit, текст уходит в JS */
+    private void runOcr(final Uri uri) {
+        if (recognizer == null) {
+            deliverOcrText("");
+            return;
         }
-        return super.onKeyDown(code, event);
+        try {
+            Bitmap bmp = decodeSampled(uri, 2048);
+            if (bmp == null) {
+                deliverOcrText("");
+                return;
+            }
+            bmp = rotateByExif(bmp, uri);
+            InputImage image = InputImage.fromBitmap(bmp, 0);
+            recognizer.process(image)
+                    .addOnSuccessListener(new OnSuccessListener<Text>() {
+                        @Override
+                        public void onSuccess(Text result) {
+                            String all = (result != null) ? result.getText() : "";
+                            deliverOcrText(all);
+                        }
+                    })
+                    .addOnFailureListener(new OnFailureListener() {
+                        @Override
+                        public void onFailure(Exception e) {
+                            deliverOcrText("");
+                        }
+                    });
+        } catch (Exception e) {
+            deliverOcrText("");
+        }
+    }
+
+    /** читает битмап с уменьшением, чтобы не ловить OOM на больших фото */
+    private Bitmap decodeSampled(Uri uri, int maxDim) {
+        try {
+            InputStream is = getContentResolver().openInputStream(uri);
+            if (is == null) return null;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeStream(is, null, o);
+            is.close();
+
+            int sample = 1;
+            while ((o.outWidth / sample) > maxDim || (o.outHeight / sample) > maxDim) {
+                sample *= 2;
+            }
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = Math.max(1, sample);
+
+            InputStream is2 = getContentResolver().openInputStream(uri);
+            if (is2 == null) return null;
+            Bitmap b = BitmapFactory.decodeStream(is2, null, o2);
+            is2.close();
+            return b;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** доворачивает фото по EXIF, иначе ML Kit может прочитать табло боком */
+    private Bitmap rotateByExif(Bitmap bmp, Uri uri) {
+        try {
+            InputStream is = getContentResolver().openInputStream(uri);
+            if (is == null) return bmp;
+            ExifInterface exif = new ExifInterface(is);
+            is.close();
+            int ori = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL);
+            int angle;
+            switch (ori) {
+                case ExifInterface.ORIENTATION_ROTATE_90: angle = 90; break;
+                case ExifInterface.ORIENTATION_ROTATE_180: angle = 180; break;
+                case ExifInterface.ORIENTATION_ROTATE_270: angle = 270; break;
+                default: return bmp;
+            }
+            Matrix m = new Matrix();
+            m.postRotate(angle);
+            Bitmap r = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+            if (r != bmp) bmp.recycle();
+            return r;
+        } catch (Exception e) {
+            return bmp;
+        }
+    }
+
+    /** отдаёт распознанный текст в JS: window.__onOcrText(text) */
+    private void deliverOcrText(final String text) {
+        try {
+            web.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        web.evaluateJavascript(
+                                "window.__onOcrText && window.__onOcrText("
+                                        + JSONObject.quote(text) + ");", null);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** мост для JS: есть ли на устройстве офлайн-распознавание */
+    public class OcrBridge {
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return recognizer != null;
+        }
     }
 
     /** файлы бэкапа в «Загрузках» */

@@ -154,6 +154,181 @@ function toast(msg) {
   toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
 }
 
+/* ================= ФОТО-РАСПОЗНАВАНИЕ ПОКАЗАНИЙ ================= */
+/* Работает только в APK: мост AndroidOcr + офлайн ML Kit на устройстве.
+   В браузере/PWA моста нет — плашка «Фото» просто не показывается. */
+
+var ocrReadyCache = null;
+function ocrReady() {
+  if (ocrReadyCache === null) {
+    try {
+      ocrReadyCache = !!(window.AndroidOcr &&
+        typeof window.AndroidOcr.isAvailable === 'function' &&
+        window.AndroidOcr.isAvailable());
+    } catch (e) { ocrReadyCache = false; }
+  }
+  return ocrReadyCache;
+}
+
+/* название счётчика по ключу */
+function counterName(key) {
+  for (var i = 0; i < COUNTERS.length; i++) {
+    if (COUNTERS[i].key === key) return COUNTERS[i].name;
+  }
+  return key;
+}
+
+/* вытащить показание из распознанного текста: целая часть, дробь отбрасывается */
+function extractReading(t) {
+  var s = String(t || '')
+    .replace(/\d{4}[./-]\d{1,2}[./-]\d{1,2}/g, ' ')
+    .replace(/\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/g, ' ')
+    .replace(/\d{1,2}:\d{2}(:\d{2})?/g, ' ');
+
+  var re = /\d[\d.,]*/g;
+  var cands = [];
+  var m;
+  while ((m = re.exec(s)) !== null) {
+    var tok = m[0].replace(/[.,]$/, '');
+    if (!/^\d+([.,]\d{1,3})?$/.test(tok)) continue;
+
+    /* вокруг числа не должно быть признаков счёта/серии/телефона/даты */
+    var before = s.slice(Math.max(0, m.index - 30), m.index);
+    var after = s.slice(m.index + m[0].length, m.index + m[0].length + 30);
+    var ctx = (before + ' ' + after).toLowerCase();
+    if (/л\/с|лицев|серийн|заводск|снилс|инн|паспорт|тел|телефон|номер|№|год|дата|месяц/.test(ctx)) continue;
+
+    var intPart = tok.split(/[.,]/)[0];
+    if (intPart.length < 2 || intPart.length > 8) continue;
+    /* «год» 1950–2100 из четырёх цифр за показание не считаем */
+    if (intPart.length === 4) {
+      var y = Number(intPart);
+      if (y >= 1950 && y <= 2100) continue;
+    }
+    cands.push({ digits: intPart, len: intPart.length, index: m.index });
+  }
+
+  if (!cands.length) return '';
+  /* самое длинное целое; при равной длине — последнее по тексту */
+  cands.sort(function (a, b) { return (b.len - a.len) || (b.index - a.index); });
+  return cands[0].digits.replace(/^0+/, '') || '0';
+}
+
+/* определить счётчик(и) по ключевым словам; keys.length > 1 — нужно уточнить */
+function parseOcr(text) {
+  var t = String(text || '').toLowerCase();
+
+  var gas = /\bгаз\b|газа|газу/.test(t);
+  var elec = /электр|квт|квт\.ч|кв\.ч|кв·ч|свет|освещ|kwh|\bkw\b/.test(t);
+  var cold = /хвс|холодн|\bхол\b/.test(t);
+  var hot = /гвс|горяч|\bгор\b/.test(t);
+  var kitchen = /кухн|кух\./.test(t);
+  var toilet = /туалет|туал\.|ванн|санузл|унитаз/.test(t);
+  var water = /вод[аыуое]/.test(t) || cold || hot || kitchen || toilet;
+
+  var keys;
+  if (gas && !elec && !water) {
+    keys = ['gas'];
+  } else if (elec && !gas && !water) {
+    keys = ['elec'];
+  } else if (water) {
+    /* вода: сужаем по температуре и месту; обеих признаков нет — показываем варианты */
+    var tempKnown = (cold || hot) && !(cold && hot);
+    var locKnown = (kitchen || toilet) && !(kitchen && toilet);
+    keys = [];
+    for (var i = 0; i < COUNTERS.length; i++) {
+      var c = COUNTERS[i];
+      if (c.res !== 'cold' && c.res !== 'hot') continue;
+      var isCold = c.res === 'cold';
+      var isKitchen = c.key.indexOf('kitchen') >= 0;
+      if (tempKnown && ((cold && !isCold) || (hot && isCold))) continue;
+      if (locKnown && ((kitchen && !isKitchen) || (toilet && isKitchen))) continue;
+      keys.push(c.key);
+    }
+    if (!keys.length) keys = ['hv_toilet', 'gv_toilet', 'hv_kitchen', 'gv_kitchen'];
+  } else {
+    keys = ['hv_toilet', 'gv_toilet', 'hv_kitchen', 'gv_kitchen', 'elec', 'gas'];
+  }
+  return { keys: keys, value: extractReading(t) };
+}
+
+var ocrInput = null;   /* скрытый <input type=file> на время съёмки */
+var ocrResult = null;  /* результат разбора текущего диалога */
+
+function photoButtonHTML() {
+  if (!ocrReady()) return '';
+  return '<button class="btn ghost photo" data-act="photo">📷 Фото — сфотографировать счётчик</button>';
+}
+
+function takePhoto() {
+  if (!ocrReady()) { toast('Распознавание доступно только в приложении'); return; }
+  try {
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.setAttribute('capture', 'environment');
+    input.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+    input.onchange = function () { /* результат придёт через window.__onOcrText */ };
+    document.body.appendChild(input);
+    ocrInput = input;
+    input.click();
+  } catch (e) {
+    toast('Не удалось открыть камеру');
+  }
+}
+
+/* Java-мост вызывает эту функцию с распознанным текстом (или пустой строкой) */
+window.__onOcrText = function (text) {
+  if (ocrInput) { try { ocrInput.parentNode.removeChild(ocrInput); } catch (e) {} ocrInput = null; }
+  var r = parseOcr(text);
+  if (r.keys.length === 1 && !r.value) {
+    toast('Показание не распознано — впишите вручную');
+  }
+  showOcrDialog(r);
+};
+
+function showOcrDialog(r) {
+  ocrResult = r;
+  var old = $('ocrBox'); if (old) old.remove();
+  var box = document.createElement('div');
+  box.id = 'ocrBox';
+  var single = r.keys.length === 1;
+
+  var selHtml;
+  if (single) {
+    selHtml = '<div class="ocrname">' + esc(counterName(r.keys[0])) + '</div>';
+  } else {
+    var opts = '';
+    for (var i = 0; i < r.keys.length; i++) {
+      opts += '<option value="' + r.keys[i] + '">' + esc(counterName(r.keys[i])) + '</option>';
+    }
+    selHtml = '<select id="ocrSel">' + opts + '</select>';
+  }
+
+  var valHtml = r.value
+    ? '<div class="ocrval">' + esc(r.value) + '</div>'
+    : '<input type="text" inputmode="decimal" id="ocrValue" placeholder="показание" autocomplete="off">';
+
+  box.innerHTML =
+    '<div class="ocrwrap">' +
+      '<h2>Показание с фото</h2>' +
+      '<div class="note">' + (single
+        ? 'Проверьте счётчик и значение, затем вставьте в поле.'
+        : 'Счётчик не определён однозначно — выберите нужный.') + '</div>' +
+      selHtml + valHtml +
+      '<div class="btnrow">' +
+        '<button class="btn" data-act="ocr-insert">Вставить</button>' +
+        '<button class="btn ghost" data-act="ocr-cancel">Отмена</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(box);
+
+  if (!r.value) {
+    var vi = $('ocrValue');
+    if (vi) setTimeout(function () { vi.focus(); }, 50);
+  }
+}
+
 /* ================= ШАПКА ================= */
 function renderHeader() {
   var h = $('appHeader');
@@ -292,7 +467,7 @@ function viewInput() {
     (has ? '' : '<div class="banner">' + (prevMonth
       ? 'За ' + esc(monthLabel(mk)) + ' показаний ещё нет. Внесите их — расход посчитается от ' + esc(monthLabel(prevMonth)) + '.'
       : 'Это первый месяц. Внесите текущие показания как базу — расход появится со следующего месяца.') + '</div>') +
-    '<div class="card"><h2>Показания</h2>' + fields + '</div>' +
+    '<div class="card"><h2>Показания</h2>' + photoButtonHTML() + fields + '</div>' +
     '<div class="card"><h2>Сумма показаний</h2><div id="liveSums"></div>' +
       '<div class="note" style="margin-top:6px">ХВС и ГВС складываются из двух точек: туалет + кухня. Пересчитывается сразу при вводе.</div></div>' +
     '<button class="btn" data-act="save">' + (has ? 'Обновить показания' : 'Сохранить показания') + '</button>' +
@@ -807,6 +982,43 @@ function act(name, el) {
     }
 
     case 'save': saveReadings(el); break;
+
+    case 'photo': takePhoto(); break;
+
+    case 'ocr-insert': {
+      var r2 = ocrResult || { keys: [], value: '' };
+      var key = null;
+      var sel = $('ocrSel');
+      if (sel) key = sel.value;
+      else if (r2.keys.length === 1) key = r2.keys[0];
+      var value = r2.value || '';
+      var vinput = $('ocrValue');
+      if (vinput) value = vinput.value.trim();
+      if (!key) { toast('Выберите счётчик'); return; }
+      var n = parseNum(value);
+      if (n === null || isNaN(n) || n < 0) {
+        toast('Введите показание числом');
+        if (vinput) vinput.focus();
+        return;
+      }
+      var finp = $('in_' + key);
+      if (!finp) { toast('Поле не найдено'); return; }
+      /* записываем значение, но НЕ сохраняем — человек сам жмёт «Сохранить показания» */
+      finp.value = String(n).replace('.', ',');
+      try { finp.dispatchEvent(new Event('input')); } catch (e) {}
+      var obox = $('ocrBox'); if (obox) obox.remove();
+      ocrResult = null;
+      finp.focus();
+      finp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      toast('Вставлено в «' + counterName(key) + '». Проверьте и сохраните.');
+      break;
+    }
+
+    case 'ocr-cancel': {
+      var cbox = $('ocrBox'); if (cbox) cbox.remove();
+      ocrResult = null;
+      break;
+    }
 
     case 'del-month':
       if (confirm('Удалить показания за ' + monthLabel(state.month) + '?')) deleteMonth(state.month);

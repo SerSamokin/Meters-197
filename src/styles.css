@@ -266,3 +266,34 @@ nav.tabs button.on{color:var(--brass2)}
   letter-spacing:2px;font-variant-numeric:tabular-nums;
 }
 #flatGate input:focus{outline:none;border-color:var(--brass)}
+
+/* ---------- фото-распознавание показаний ---------- */
+.card .photo{margin-bottom:12px}
+#ocrBox{
+  position:fixed;inset:0;z-index:1600;background:rgba(13,10,8,.88);
+  display:flex;align-items:center;justify-content:center;padding:22px;
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+}
+#ocrBox .ocrwrap{
+  width:100%;max-width:340px;background:var(--card);border:1px solid var(--line);
+  border-radius:18px;padding:20px 18px;box-shadow:0 18px 50px rgba(0,0,0,.6);
+}
+#ocrBox h2{margin:0 0 6px;font-size:19px}
+#ocrBox .ocrname{font-size:16px;font-weight:700;margin:12px 0 2px}
+#ocrBox .ocrval{
+  font-size:30px;font-weight:800;color:var(--brass2);letter-spacing:1px;
+  font-variant-numeric:tabular-nums;margin:8px 0 12px;text-align:center;
+}
+#ocrBox select{
+  width:100%;height:48px;margin:10px 0 4px;border-radius:12px;border:1px solid var(--line);
+  background:var(--bg2);color:var(--text);font-size:15px;padding:0 10px;color-scheme:dark;
+}
+#ocrBox select:focus{outline:none;border-color:var(--brass)}
+#ocrBox input{
+  width:100%;height:54px;margin:10px 0 12px;border-radius:12px;border:1px solid var(--line);
+  background:var(--bg2);color:var(--text);font-size:24px;text-align:center;
+  letter-spacing:1px;font-variant-numeric:tabular-nums;
+}
+#ocrBox input:focus{outline:none;border-color:var(--brass)}
+#ocrBox .btnrow{display:flex;gap:8px}
+#ocrBox .btnrow .btn{flex:1}
